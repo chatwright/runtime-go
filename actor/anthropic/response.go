@@ -1,7 +1,8 @@
 package anthropic
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -71,7 +72,7 @@ func responseText(resp *sdk.Message) (string, error) {
 // successful parse.
 func parseWireProposal(raw string) (wireProposal, error) {
 	var wp wireProposal
-	if err := json.Unmarshal([]byte(raw), &wp); err == nil {
+	if err := jsonv2.Unmarshal([]byte(raw), &wp, jsonv1.DefaultOptionsV1()); err == nil {
 		return wp, nil
 	}
 
@@ -79,7 +80,7 @@ func parseWireProposal(raw string) (wireProposal, error) {
 	if !ok {
 		return wireProposal{}, errors.New("no JSON object found in response text")
 	}
-	if err := json.Unmarshal([]byte(repaired), &wp); err != nil {
+	if err := jsonv2.Unmarshal([]byte(repaired), &wp, jsonv1.DefaultOptionsV1()); err != nil {
 		return wireProposal{}, fmt.Errorf("unparseable even after one repair attempt: %w", err)
 	}
 	return wp, nil

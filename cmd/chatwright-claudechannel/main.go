@@ -13,7 +13,9 @@ package main
 
 import (
 	"bufio"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"flag"
 	"fmt"
 	"io"
@@ -78,17 +80,17 @@ func newServer(relayURL, instructions string, logger *log.Logger) *server {
 // needs. ID is json.RawMessage so a missing ID (a notification) round-trips
 // as nil without forcing every request to be number-typed.
 type jsonrpcRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
+	JSONRPC string            `json:"jsonrpc"`
+	ID      jsonv1.RawMessage `json:"id,omitempty"`
+	Method  string            `json:"method"`
+	Params  jsonv1.RawMessage `json:"params,omitempty"`
 }
 
 type jsonrpcResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Result  any             `json:"result,omitempty"`
-	Error   *jsonrpcError   `json:"error,omitempty"`
+	JSONRPC string            `json:"jsonrpc"`
+	ID      jsonv1.RawMessage `json:"id,omitempty"`
+	Result  any               `json:"result,omitempty"`
+	Error   *jsonrpcError     `json:"error,omitempty"`
 }
 
 type jsonrpcError struct {
@@ -117,7 +119,7 @@ func (s *server) run(in io.Reader, out io.Writer) error {
 			continue
 		}
 		var req jsonrpcRequest
-		if err := json.Unmarshal(line, &req); err != nil {
+		if err := jsonv2.Unmarshal(line, &req, jsonv1.DefaultOptionsV1()); err != nil {
 			s.logger.Printf("malformed request: %v", err)
 			continue
 		}
@@ -191,7 +193,7 @@ type toolCallParams struct {
 
 func (s *server) handleToolCall(req jsonrpcRequest) {
 	var params toolCallParams
-	if err := json.Unmarshal(req.Params, &params); err != nil {
+	if err := jsonv2.Unmarshal(req.Params, &params, jsonv1.DefaultOptionsV1()); err != nil {
 		s.writeError(req.ID, -32602, "invalid params: "+err.Error())
 		return
 	}
@@ -205,7 +207,7 @@ func (s *server) handleToolCall(req jsonrpcRequest) {
 	}
 }
 
-func (s *server) callReply(id json.RawMessage, args map[string]any) {
+func (s *server) callReply(id jsonv1.RawMessage, args map[string]any) {
 	chatID, _ := args["chat_id"].(string)
 	text, _ := args["text"].(string)
 	replyTo, _ := args["reply_to"].(string)
@@ -230,7 +232,7 @@ func (s *server) callReply(id json.RawMessage, args map[string]any) {
 	})
 }
 
-func (s *server) callEditMessage(id json.RawMessage, args map[string]any) {
+func (s *server) callEditMessage(id jsonv1.RawMessage, args map[string]any) {
 	messageID, _ := args["message_id"].(string)
 	text, _ := args["text"].(string)
 	if messageID == "" || text == "" {
@@ -328,7 +330,7 @@ func (s *server) getJSON(path string, out any) error {
 func (s *server) doJSON(method, path string, body, out any) error {
 	var reader io.Reader
 	if body != nil {
-		b, err := json.Marshal(body)
+		b, err := jsonv2.Marshal(body, jsonv1.DefaultOptionsV1())
 		if err != nil {
 			return err
 		}
@@ -352,7 +354,7 @@ func (s *server) doJSON(method, path string, body, out any) error {
 	if out == nil {
 		return nil
 	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return jsonv2.UnmarshalDecode(jsontext.NewDecoder(resp.Body, jsonv1.DefaultOptionsV1()), out, jsonv1.DefaultOptionsV1())
 }
 
 func jsonReader(b []byte) io.Reader { return &byteReader{b: b} }
@@ -371,18 +373,18 @@ func (r *byteReader) Read(p []byte) (int, error) {
 // writeResult, writeError and writeNotification serialize one JSON-RPC
 // message per line to stdout, synchronized against the async poll loop's
 // notifications so lines never interleave.
-func (s *server) writeResult(id json.RawMessage, result any) {
+func (s *server) writeResult(id jsonv1.RawMessage, result any) {
 	s.writeLine(jsonrpcResponse{JSONRPC: "2.0", ID: id, Result: result})
 }
 
-func (s *server) writeError(id json.RawMessage, code int, message string) {
+func (s *server) writeError(id jsonv1.RawMessage, code int, message string) {
 	s.writeLine(jsonrpcResponse{JSONRPC: "2.0", ID: id, Error: &jsonrpcError{Code: code, Message: message}})
 }
 
 // writeToolError reports a tool-call failure the MCP way: a normal result
 // carrying isError:true, not a JSON-RPC protocol error — the tool ran, it
 // just failed.
-func (s *server) writeToolError(id json.RawMessage, message string) {
+func (s *server) writeToolError(id jsonv1.RawMessage, message string) {
 	s.writeLine(jsonrpcResponse{JSONRPC: "2.0", ID: id, Result: map[string]any{
 		"content": []map[string]any{{"type": "text", "text": message}},
 		"isError": true,
@@ -394,7 +396,7 @@ func (s *server) writeNotification(method string, params any) {
 }
 
 func (s *server) writeLine(v any) {
-	b, err := json.Marshal(v)
+	b, err := jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		s.logger.Printf("encode: %v", err)
 		return

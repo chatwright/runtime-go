@@ -1,7 +1,8 @@
 package scenario
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"regexp"
 	"strings"
@@ -92,14 +93,14 @@ func CompileVerify(doc *Document) (*VerifySpec, error) {
 func compileCondition(c Condition) (compiledCondition, error) {
 	cc := compiledCondition{field: c.Field, op: c.Op, negate: c.Negate}
 	if c.Field == FieldEdited {
-		if err := json.Unmarshal(c.Value, &cc.bool_); err != nil {
+		if err := jsonv2.Unmarshal(c.Value, &cc.bool_, jsonv1.DefaultOptionsV1()); err != nil {
 			return cc, fmt.Errorf("condition on %q: value must be a boolean: %w", c.Field, err)
 		}
 		return cc, nil
 	}
 	if c.Op == OpRegex {
 		var pattern string
-		if err := json.Unmarshal(c.Value, &pattern); err != nil {
+		if err := jsonv2.Unmarshal(c.Value, &pattern, jsonv1.DefaultOptionsV1()); err != nil {
 			return cc, fmt.Errorf("regex condition: value must be a string: %w", err)
 		}
 		re, err := regexp.Compile(pattern)
@@ -117,13 +118,13 @@ func compileCondition(c Condition) (compiledCondition, error) {
 	return cc, nil
 }
 
-func decodeStringOrStringList(raw json.RawMessage) ([]string, error) {
+func decodeStringOrStringList(raw jsonv1.RawMessage) ([]string, error) {
 	var single string
-	if err := json.Unmarshal(raw, &single); err == nil {
+	if err := jsonv2.Unmarshal(raw, &single, jsonv1.DefaultOptionsV1()); err == nil {
 		return []string{single}, nil
 	}
 	var list []string
-	if err := json.Unmarshal(raw, &list); err == nil {
+	if err := jsonv2.Unmarshal(raw, &list, jsonv1.DefaultOptionsV1()); err == nil {
 		return list, nil
 	}
 	return nil, fmt.Errorf("value must be a string or an array of strings")

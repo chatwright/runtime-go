@@ -3,7 +3,8 @@ package arena
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"os/exec"
@@ -151,7 +152,7 @@ func (l OllamaLoader) Load(ctx context.Context, spec ProviderSpec) (LoadResult, 
 	if spec.ContextLength > 0 {
 		body["options"] = map[string]any{"num_ctx": spec.ContextLength}
 	}
-	payload, err := json.Marshal(body)
+	payload, err := jsonv2.Marshal(body, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return LoadResult{}, fmt.Errorf("arena: OllamaLoader: encode pre-load request: %w", err)
 	}

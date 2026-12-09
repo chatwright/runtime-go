@@ -12,7 +12,9 @@
 package greetbot
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"net/url"
 	"strings"
@@ -94,7 +96,7 @@ func New(apiBaseURL, token string, opts ...Option) *Bot {
 func (b *Bot) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var update tgbotapi.Update
-		if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+		if err := jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &update, jsonv1.DefaultOptionsV1()); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}

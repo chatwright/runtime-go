@@ -1,7 +1,8 @@
 package scenario
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/url"
 	"strings"
@@ -123,6 +124,6 @@ func secondsToDuration(seconds int) time.Duration {
 
 // jsonUnmarshalString decodes raw as a bare JSON string into out — the
 // shape a regex Condition.Value must have.
-func jsonUnmarshalString(raw json.RawMessage, out *string) error {
-	return json.Unmarshal(raw, out)
+func jsonUnmarshalString(raw jsonv1.RawMessage, out *string) error {
+	return jsonv2.Unmarshal(raw, out, jsonv1.DefaultOptionsV1())
 }

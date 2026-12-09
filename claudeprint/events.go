@@ -1,6 +1,9 @@
 package claudeprint
 
-import "encoding/json"
+import (
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
+)
 
 // streamEvent is the union of every `claude -p --output-format stream-json
 // --verbose` line claudeprint interprets. Fields it does not recognize are
@@ -45,7 +48,7 @@ type streamContentBlock struct {
 // not abort the whole turn.
 func parseStreamEvent(line []byte) (streamEvent, bool) {
 	var ev streamEvent
-	if err := json.Unmarshal(line, &ev); err != nil {
+	if err := jsonv2.Unmarshal(line, &ev, jsonv1.DefaultOptionsV1()); err != nil {
 		return streamEvent{}, false
 	}
 	if ev.Type == "" {

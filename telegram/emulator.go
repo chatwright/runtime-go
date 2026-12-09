@@ -11,7 +11,9 @@ package telegram
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"html"
@@ -442,7 +444,7 @@ func (e *Emulator) deliver(update tgbotapi.Update, webhookURL string, client *ht
 		return nil
 	}
 
-	body, err := json.Marshal(update)
+	body, err := jsonv2.Marshal(update, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return fmt.Errorf("chatwright: encode update: %w", err)
 	}
@@ -481,7 +483,7 @@ func (e *Emulator) captureInlineWebhookResponse(body []byte, contentType string)
 	isJSON := strings.HasPrefix(contentType, "application/json") || body[0] == '{'
 	if isJSON {
 		var payload map[string]any
-		if err := json.Unmarshal(body, &payload); err != nil {
+		if err := jsonv2.Unmarshal(body, &payload, jsonv1.DefaultOptionsV1()); err != nil {
 			return fmt.Errorf("chatwright: webhook returned invalid inline Bot API JSON: %w", err)
 		}
 		method, _ = payload["method"].(string)
@@ -1056,7 +1058,7 @@ type inlineQueryResultWire struct {
 	ThumbnailURL        string                         `json:"thumbnail_url,omitempty"`
 	LegacyThumbnailURL  string                         `json:"thumb_url,omitempty"`
 	Caption             string                         `json:"caption,omitempty"`
-	InputMessageContent json.RawMessage                `json:"input_message_content,omitempty"`
+	InputMessageContent jsonv1.RawMessage              `json:"input_message_content,omitempty"`
 	ReplyMarkup         *tgbotapi.InlineKeyboardMarkup `json:"reply_markup,omitempty"`
 }
 
@@ -1070,13 +1072,13 @@ func parseInlineQueryAnswer(r *http.Request) (platform.InlineQueryAnswer, error)
 	var resultsJSON []byte
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		var payload struct {
-			QueryID    string          `json:"inline_query_id"`
-			Results    json.RawMessage `json:"results"`
-			CacheTime  int             `json:"cache_time"`
-			IsPersonal bool            `json:"is_personal"`
-			NextOffset string          `json:"next_offset"`
+			QueryID    string            `json:"inline_query_id"`
+			Results    jsonv1.RawMessage `json:"results"`
+			CacheTime  int               `json:"cache_time"`
+			IsPersonal bool              `json:"is_personal"`
+			NextOffset string            `json:"next_offset"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		if err := jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &payload, jsonv1.DefaultOptionsV1()); err != nil {
 			return answer, fmt.Errorf("answerInlineQuery: invalid JSON body: %w", err)
 		}
 		answer.QueryID = payload.QueryID
@@ -1099,7 +1101,7 @@ func parseInlineQueryAnswer(r *http.Request) (platform.InlineQueryAnswer, error)
 	}
 
 	var wireResults []inlineQueryResultWire
-	if err := json.Unmarshal(resultsJSON, &wireResults); err != nil {
+	if err := jsonv2.Unmarshal(resultsJSON, &wireResults, jsonv1.DefaultOptionsV1()); err != nil {
 		return answer, fmt.Errorf("answerInlineQuery: invalid results: %w", err)
 	}
 	answer.Results = make([]platform.InlineQueryResult, len(wireResults))
@@ -1128,7 +1130,7 @@ func parseInlineQueryAnswer(r *http.Request) (platform.InlineQueryAnswer, error)
 		}
 		if len(wire.InputMessageContent) > 0 {
 			var content inputMessageContentWire
-			if err := json.Unmarshal(wire.InputMessageContent, &content); err != nil {
+			if err := jsonv2.Unmarshal(wire.InputMessageContent, &content, jsonv1.DefaultOptionsV1()); err != nil {
 				return answer, fmt.Errorf("answerInlineQuery: invalid input_message_content for result %d: %w", i, err)
 			}
 			result.Text = content.MessageText
@@ -1172,11 +1174,11 @@ func parsePath(path string) (token, method string) {
 func parseSendMessage(r *http.Request) (chatID int64, text string, markup *tgbotapi.InlineKeyboardMarkup, err error) {
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		var p struct {
-			ChatID      json.RawMessage                `json:"chat_id"`
+			ChatID      jsonv1.RawMessage              `json:"chat_id"`
 			Text        string                         `json:"text"`
 			ReplyMarkup *tgbotapi.InlineKeyboardMarkup `json:"reply_markup"`
 		}
-		if err = json.NewDecoder(r.Body).Decode(&p); err != nil {
+		if err = jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &p, jsonv1.DefaultOptionsV1()); err != nil {
 			return 0, "", nil, fmt.Errorf("sendMessage: invalid JSON body: %w", err)
 		}
 		if err = validateInlineKeyboardMarkup(p.ReplyMarkup); err != nil {
@@ -1190,7 +1192,7 @@ func parseSendMessage(r *http.Request) (chatID int64, text string, markup *tgbot
 	}
 	if rm := r.FormValue("reply_markup"); rm != "" {
 		var m tgbotapi.InlineKeyboardMarkup
-		if err = json.Unmarshal([]byte(rm), &m); err != nil {
+		if err = jsonv2.Unmarshal([]byte(rm), &m, jsonv1.DefaultOptionsV1()); err != nil {
 			return 0, "", nil, fmt.Errorf("sendMessage: invalid reply_markup: %w", err)
 		}
 		if err = validateInlineKeyboardMarkup(&m); err != nil {
@@ -1210,13 +1212,13 @@ func parseSendMessage(r *http.Request) (chatID int64, text string, markup *tgbot
 func parseEditMessageText(r *http.Request) (chatID int64, messageID int, text string, rich *inputRichMessageWire, markup *tgbotapi.InlineKeyboardMarkup, err error) {
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		var p struct {
-			ChatID      json.RawMessage                `json:"chat_id"`
+			ChatID      jsonv1.RawMessage              `json:"chat_id"`
 			MessageID   int                            `json:"message_id"`
 			Text        string                         `json:"text"`
 			RichMessage *inputRichMessageWire          `json:"rich_message"`
 			ReplyMarkup *tgbotapi.InlineKeyboardMarkup `json:"reply_markup"`
 		}
-		if err = json.NewDecoder(r.Body).Decode(&p); err != nil {
+		if err = jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &p, jsonv1.DefaultOptionsV1()); err != nil {
 			return 0, 0, "", nil, nil, fmt.Errorf("editMessageText: invalid JSON body: %w", err)
 		}
 		if p.RichMessage != nil {
@@ -1236,7 +1238,7 @@ func parseEditMessageText(r *http.Request) (chatID int64, messageID int, text st
 	messageID, _ = strconv.Atoi(r.FormValue("message_id"))
 	if raw := r.FormValue("rich_message"); raw != "" {
 		var value inputRichMessageWire
-		if err = json.Unmarshal([]byte(raw), &value); err != nil {
+		if err = jsonv2.Unmarshal([]byte(raw), &value, jsonv1.DefaultOptionsV1()); err != nil {
 			return 0, 0, "", nil, nil, fmt.Errorf("editMessageText: invalid rich_message: %w", err)
 		}
 		if err = validateInputRichMessage(value); err != nil {
@@ -1246,7 +1248,7 @@ func parseEditMessageText(r *http.Request) (chatID int64, messageID int, text st
 	}
 	if rm := r.FormValue("reply_markup"); rm != "" {
 		var m tgbotapi.InlineKeyboardMarkup
-		if err = json.Unmarshal([]byte(rm), &m); err != nil {
+		if err = jsonv2.Unmarshal([]byte(rm), &m, jsonv1.DefaultOptionsV1()); err != nil {
 			return 0, 0, "", nil, nil, fmt.Errorf("editMessageText: invalid reply_markup: %w", err)
 		}
 		if err = validateInlineKeyboardMarkup(&m); err != nil {
@@ -1266,7 +1268,7 @@ func parseEditMessageCaption(
 			Caption         string                         `json:"caption"`
 			ReplyMarkup     *tgbotapi.InlineKeyboardMarkup `json:"reply_markup"`
 		}
-		if err = json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		if err = jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &payload, jsonv1.DefaultOptionsV1()); err != nil {
 			return "", "", nil, fmt.Errorf("editMessageCaption: invalid JSON body: %w", err)
 		}
 		if err = validateInlineKeyboardMarkup(payload.ReplyMarkup); err != nil {
@@ -1279,7 +1281,7 @@ func parseEditMessageCaption(
 	}
 	if raw := r.FormValue("reply_markup"); raw != "" {
 		var value tgbotapi.InlineKeyboardMarkup
-		if err = json.Unmarshal([]byte(raw), &value); err != nil {
+		if err = jsonv2.Unmarshal([]byte(raw), &value, jsonv1.DefaultOptionsV1()); err != nil {
 			return "", "", nil, fmt.Errorf("editMessageCaption: invalid reply_markup: %w", err)
 		}
 		if err = validateInlineKeyboardMarkup(&value); err != nil {
@@ -1296,11 +1298,11 @@ func parseRichMessageRequest(
 ) (chatID int64, rich inputRichMessageWire, markup *tgbotapi.InlineKeyboardMarkup, err error) {
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		var p struct {
-			ChatID      json.RawMessage                `json:"chat_id"`
+			ChatID      jsonv1.RawMessage              `json:"chat_id"`
 			RichMessage inputRichMessageWire           `json:"rich_message"`
 			ReplyMarkup *tgbotapi.InlineKeyboardMarkup `json:"reply_markup"`
 		}
-		if err = json.NewDecoder(r.Body).Decode(&p); err != nil {
+		if err = jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &p, jsonv1.DefaultOptionsV1()); err != nil {
 			return 0, rich, nil, fmt.Errorf("%s: invalid JSON body: %w", method, err)
 		}
 		if err = validateInputRichMessage(p.RichMessage); err != nil {
@@ -1316,7 +1318,7 @@ func parseRichMessageRequest(
 	}
 	raw := r.FormValue("rich_message")
 	if raw != "" {
-		if err = json.Unmarshal([]byte(raw), &rich); err != nil {
+		if err = jsonv2.Unmarshal([]byte(raw), &rich, jsonv1.DefaultOptionsV1()); err != nil {
 			return 0, rich, nil, fmt.Errorf("%s: invalid rich_message: %w", method, err)
 		}
 		if err = validateInputRichMessage(rich); err != nil {
@@ -1325,7 +1327,7 @@ func parseRichMessageRequest(
 	}
 	if rm := r.FormValue("reply_markup"); rm != "" {
 		var value tgbotapi.InlineKeyboardMarkup
-		if err = json.Unmarshal([]byte(rm), &value); err != nil {
+		if err = jsonv2.Unmarshal([]byte(rm), &value, jsonv1.DefaultOptionsV1()); err != nil {
 			return 0, rich, nil, fmt.Errorf("%s: invalid reply_markup: %w", method, err)
 		}
 		if err = validateInlineKeyboardMarkup(&value); err != nil {
@@ -1360,10 +1362,10 @@ type inputRichMessageWire struct {
 
 type inputRichBlockWire struct {
 	Type       string                   `json:"type,omitempty"`
-	Text       json.RawMessage          `json:"text,omitempty"`
-	Summary    json.RawMessage          `json:"summary,omitempty"`
-	Caption    json.RawMessage          `json:"caption,omitempty"`
-	Credit     json.RawMessage          `json:"credit,omitempty"`
+	Text       jsonv1.RawMessage        `json:"text,omitempty"`
+	Summary    jsonv1.RawMessage        `json:"summary,omitempty"`
+	Caption    jsonv1.RawMessage        `json:"caption,omitempty"`
+	Credit     jsonv1.RawMessage        `json:"credit,omitempty"`
 	Expression string                   `json:"expression,omitempty"`
 	Blocks     []inputRichBlockWire     `json:"blocks,omitempty"`
 	Items      []inputRichBlockListWire `json:"items,omitempty"`
@@ -1377,7 +1379,7 @@ type inputRichBlockListWire struct {
 }
 
 type richBlockCellWire struct {
-	Text json.RawMessage `json:"text,omitempty"`
+	Text jsonv1.RawMessage `json:"text,omitempty"`
 }
 
 var telegramDateTimeFormatPattern = regexp.MustCompile(`^(r|w?[dD]?[tT]?)$`)
@@ -1391,7 +1393,7 @@ func validateRichBlocks(blocks []inputRichBlockWire) error {
 		block := &blocks[blockIndex]
 		for _, field := range []struct {
 			name string
-			text json.RawMessage
+			text jsonv1.RawMessage
 		}{
 			{name: "text", text: block.Text},
 			{name: "summary", text: block.Summary},
@@ -1421,7 +1423,7 @@ func validateRichBlocks(blocks []inputRichBlockWire) error {
 	return nil
 }
 
-func validateRichText(raw json.RawMessage) error {
+func validateRichText(raw jsonv1.RawMessage) error {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		return nil
@@ -1430,8 +1432,8 @@ func validateRichText(raw json.RawMessage) error {
 	case '"':
 		return nil
 	case '[':
-		var items []json.RawMessage
-		if err := json.Unmarshal(raw, &items); err != nil {
+		var items []jsonv1.RawMessage
+		if err := jsonv2.Unmarshal(raw, &items, jsonv1.DefaultOptionsV1()); err != nil {
 			return fmt.Errorf("invalid rich text array: %w", err)
 		}
 		for itemIndex := range items {
@@ -1442,13 +1444,13 @@ func validateRichText(raw json.RawMessage) error {
 		return nil
 	case '{':
 		var value struct {
-			Type           string          `json:"type"`
-			Text           json.RawMessage `json:"text"`
-			Credit         json.RawMessage `json:"credit"`
-			UnixTime       *int64          `json:"unix_time"`
-			DateTimeFormat *string         `json:"date_time_format"`
+			Type           string            `json:"type"`
+			Text           jsonv1.RawMessage `json:"text"`
+			Credit         jsonv1.RawMessage `json:"credit"`
+			UnixTime       *int64            `json:"unix_time"`
+			DateTimeFormat *string           `json:"date_time_format"`
 		}
-		if err := json.Unmarshal(raw, &value); err != nil {
+		if err := jsonv2.Unmarshal(raw, &value, jsonv1.DefaultOptionsV1()); err != nil {
 			return fmt.Errorf("invalid rich text object: %w", err)
 		}
 		if value.Type == tgbotapi.RichTextTypeDateTime {
@@ -1547,7 +1549,7 @@ func appendRichBlocksText(lines *[]string, blocks []inputRichBlockWire, prefix s
 	}
 }
 
-func richTextJSONValue(raw json.RawMessage) string {
+func richTextJSONValue(raw jsonv1.RawMessage) string {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		return ""
@@ -1555,12 +1557,12 @@ func richTextJSONValue(raw json.RawMessage) string {
 	switch raw[0] {
 	case '"':
 		var value string
-		if json.Unmarshal(raw, &value) == nil {
+		if jsonv2.Unmarshal(raw, &value, jsonv1.DefaultOptionsV1()) == nil {
 			return value
 		}
 	case '[':
-		var items []json.RawMessage
-		if json.Unmarshal(raw, &items) == nil {
+		var items []jsonv1.RawMessage
+		if jsonv2.Unmarshal(raw, &items, jsonv1.DefaultOptionsV1()) == nil {
 			var b strings.Builder
 			for _, item := range items {
 				b.WriteString(richTextJSONValue(item))
@@ -1569,11 +1571,11 @@ func richTextJSONValue(raw json.RawMessage) string {
 		}
 	case '{':
 		var value struct {
-			Text            json.RawMessage `json:"text"`
-			AlternativeText string          `json:"alternative_text"`
-			Expression      string          `json:"expression"`
+			Text            jsonv1.RawMessage `json:"text"`
+			AlternativeText string            `json:"alternative_text"`
+			Expression      string            `json:"expression"`
 		}
-		if json.Unmarshal(raw, &value) != nil {
+		if jsonv2.Unmarshal(raw, &value, jsonv1.DefaultOptionsV1()) != nil {
 			return ""
 		}
 		if len(value.Text) > 0 {
@@ -1613,9 +1615,9 @@ func stripHTML(value string) string {
 func parseGenericChatID(r *http.Request) int64 {
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		var p struct {
-			ChatID json.RawMessage `json:"chat_id"`
+			ChatID jsonv1.RawMessage `json:"chat_id"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&p)
+		_ = jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &p, jsonv1.DefaultOptionsV1())
 		return parseChatID(string(p.ChatID))
 	}
 	_ = r.ParseForm()
@@ -1631,7 +1633,7 @@ func parseChatID(s string) int64 {
 // writeResult writes a Bot API envelope {"ok":true,"result":<result>}.
 func writeResult(w http.ResponseWriter, result any) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result})
+	writeJSONResponse(w, map[string]any{"ok": true, "result": result})
 }
 
 // writeError writes a Bot API error envelope {"ok":false,"error_code":400,
@@ -1641,7 +1643,7 @@ func writeResult(w http.ResponseWriter, result any) {
 func writeError(w http.ResponseWriter, description string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusBadRequest)
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": 400, "description": description})
+	writeJSONResponse(w, map[string]any{"ok": false, "error_code": 400, "description": description})
 }
 
 // writeUnsupported writes the Bot API error envelope for a method the
@@ -1653,9 +1655,16 @@ func writeError(w http.ResponseWriter, description string) {
 func writeUnsupported(w http.ResponseWriter, method string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusNotImplemented)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	writeJSONResponse(w, map[string]any{
 		"ok":          false,
 		"error_code":  501,
 		"description": "method not emulated: " + method,
 	})
+}
+
+func writeJSONResponse(w http.ResponseWriter, v any) {
+	data, err := jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
+	if err == nil {
+		_, _ = w.Write(append(data, '\n'))
+	}
 }

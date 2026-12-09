@@ -11,7 +11,9 @@ package whatsapp
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -222,7 +224,7 @@ func (e *Emulator) SubmitClick(chatID int64, user platform.User, data string, ta
 // is why every SendText/Click call in a scenario can assume the bot has
 // already processed it by the time the call returns.
 func (e *Emulator) post(webhookURL string, client *http.Client, req inboundRequest) error {
-	body, err := json.Marshal(req)
+	body, err := jsonv2.Marshal(req, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return fmt.Errorf("chatwright: encode update: %w", err)
 	}
@@ -248,7 +250,7 @@ func (e *Emulator) handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var cfg wabotapi.SendTextConfig
-	_ = json.NewDecoder(r.Body).Decode(&cfg)
+	_ = jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &cfg, jsonv1.DefaultOptionsV1())
 	chatID, _ := strconv.ParseInt(cfg.To, 10, 64)
 
 	e.mu.Lock()
@@ -402,7 +404,10 @@ func normalize(en *journalEntry) *platform.Message {
 
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v)
+	data, err := jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
+	if err == nil {
+		_, _ = w.Write(append(data, '\n'))
+	}
 }
 
 // Inbound webhook shape. Reuses wabotapi types where available; adds the inbound

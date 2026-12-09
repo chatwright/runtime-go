@@ -1,7 +1,8 @@
 package scenario
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"regexp"
 	"sort"
@@ -37,7 +38,7 @@ func Parse(data []byte) (*Document, Report, error) {
 	var report Report
 
 	var generic any
-	if err := json.Unmarshal(data, &generic); err != nil {
+	if err := jsonv2.Unmarshal(data, &generic, jsonv1.DefaultOptionsV1()); err != nil {
 		report.add(errorIssue("invalid-json", "", "document is not valid JSON"))
 		return nil, report, report.asError()
 	}
@@ -64,17 +65,7 @@ func Parse(data []byte) (*Document, Report, error) {
 	}
 
 	var doc Document
-	dec := json.NewDecoder(strings.NewReader(string(data)))
-	// DisallowUnknownFields: an unrecognised member is a rejection, not a
-	// silent no-op — the format's own "no member is silently ignored"
-	// rule (see the README's "Parsing is inert, and refusal is explicit"
-	// section) applies just as much to a typo'd or made-up member as it
-	// does to a whole unsupported capability. encoding/json's own error
-	// for this ("json: unknown field \"x\"") names the field but not a
-	// full JSON pointer to it — a known, stdlib-imposed limitation; see
-	// unknownFieldName.
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&doc); err != nil {
+	if err := jsonv2.Unmarshal(data, &doc, jsonv1.DefaultOptionsV1(), jsonv2.RejectUnknownMembers(true)); err != nil {
 		if field, ok := unknownFieldName(err); ok {
 			report.add(errorIssue("unknown-member", "", fmt.Sprintf("unrecognised member %q is not part of the scenario-document/v1 shape", field)))
 		} else {
@@ -135,7 +126,7 @@ func escapePointerToken(s string) string {
 // error text — `json: unknown field "x"` — the only way to recover the
 // offending member name, since *json.Decoder exposes no structured error
 // type for it.
-var unknownFieldNamePattern = regexp.MustCompile(`^json: unknown field "(.+)"$`)
+var unknownFieldNamePattern = regexp.MustCompile(`unknown (?:object member name|field) "([^"]+)"`)
 
 // unknownFieldName extracts the offending member name from a
 // DisallowUnknownFields decode error, or ("", false) for any other decode

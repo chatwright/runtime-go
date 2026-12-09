@@ -2,7 +2,9 @@ package claudechannel
 
 import (
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"os"
 	"os/exec"
@@ -312,7 +314,7 @@ func trustWorkDir(dir string) error {
 
 	root := map[string]any{}
 	if b, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(b, &root); err != nil {
+		if err := jsonv2.Unmarshal(b, &root, jsonv1.DefaultOptionsV1()); err != nil {
 			return fmt.Errorf("trustWorkDir: parse %s: %w", path, err)
 		}
 	} else if !os.IsNotExist(err) {
@@ -331,7 +333,7 @@ func trustWorkDir(dir string) error {
 	projects[dir] = entry
 	root["projects"] = projects
 
-	b, err := json.MarshalIndent(root, "", "  ")
+	b, err := jsonv2.Marshal(root, jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  "))
 	if err != nil {
 		return fmt.Errorf("trustWorkDir: encode %s: %w", path, err)
 	}

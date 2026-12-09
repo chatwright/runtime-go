@@ -27,7 +27,8 @@ package datastate
 
 import (
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"sort"
@@ -432,7 +433,7 @@ func rowSortKey(row Row, sortKeys []string) string {
 		}
 		return strings.Join(parts, "\x1f")
 	}
-	encoded, err := json.Marshal(row)
+	encoded, err := jsonv2.Marshal(row, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return fmt.Sprintf("%v", row)
 	}

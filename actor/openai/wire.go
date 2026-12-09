@@ -3,7 +3,8 @@ package openai
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -74,7 +75,7 @@ func (p *Provider) doRequest(ctx context.Context, system, user string, responseF
 		"response_format": responseFormat,
 		"max_tokens":      p.maxTokens,
 	}
-	data, err := json.Marshal(reqBody)
+	data, err := jsonv2.Marshal(reqBody, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return nil, false, fmt.Errorf("actor/openai: encode request: %w", err)
 	}
@@ -107,7 +108,7 @@ func (p *Provider) doRequest(ctx context.Context, system, user string, responseF
 	}
 
 	var out chatCompletionResponse
-	if err := json.Unmarshal(body, &out); err != nil {
+	if err := jsonv2.Unmarshal(body, &out, jsonv1.DefaultOptionsV1()); err != nil {
 		return nil, false, fmt.Errorf("actor/openai: decode response: %w (body: %s)", err, truncateBody(body))
 	}
 	return &out, false, nil
@@ -138,7 +139,7 @@ func retryable(status int) bool {
 // error taxonomy (see errors.go).
 func classifyStatusError(status int, body []byte) error {
 	var env errorEnvelope
-	_ = json.Unmarshal(body, &env) // best-effort; env stays zero-value on failure
+	_ = jsonv2.Unmarshal(body, &env, jsonv1.DefaultOptionsV1()) // best-effort; env stays zero-value on failure
 	msg := env.Error.Message
 	if msg == "" {
 		msg = truncateBody(body)
