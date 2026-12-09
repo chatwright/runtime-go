@@ -1,7 +1,8 @@
 package scenario
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"regexp"
 	"strings"
@@ -446,7 +447,7 @@ func validateCondition(c Condition, pointer string, report *Report) {
 		// Every op on "edited" (only "exact" survives the check above) needs
 		// a bare JSON boolean — never a string/number/object.
 		var b bool
-		if err := json.Unmarshal(c.Value, &b); err != nil {
+		if err := jsonv2.Unmarshal(c.Value, &b, jsonv1.DefaultOptionsV1()); err != nil {
 			report.add(errorIssue("invalid-shape", pointer+"/value", "a condition on \"edited\" requires a boolean value"))
 		}
 	case c.Op == OpRegex:

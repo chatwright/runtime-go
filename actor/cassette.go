@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -84,7 +86,7 @@ func LoadCassette(path string) (*Cassette, error) {
 		return nil, fmt.Errorf("actor: load cassette %s: %w", path, err)
 	}
 	var c Cassette
-	if err := json.Unmarshal(data, &c); err != nil {
+	if err := jsonv2.Unmarshal(data, &c, jsonv1.DefaultOptionsV1()); err != nil {
 		return nil, fmt.Errorf("actor: parse cassette %s: %w", path, err)
 	}
 	return &c, nil
@@ -96,7 +98,7 @@ func (c *Cassette) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("actor: save cassette %s: %w", path, err)
 	}
-	data, err := json.MarshalIndent(c, "", "  ")
+	data, err := jsonv2.Marshal(c, jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  "))
 	if err != nil {
 		return fmt.Errorf("actor: encode cassette: %w", err)
 	}
@@ -194,7 +196,7 @@ func (p *CassetteProvider) Propose(ctx context.Context, prompt Prompt) (Proposal
 // identically since Prompt and everything it embeds is built from structs
 // and slices only, never a map.
 func promptKey(providerConfig string, prompt Prompt) (string, error) {
-	canonical, err := json.Marshal(prompt)
+	canonical, err := jsonv2.Marshal(prompt, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return "", err
 	}

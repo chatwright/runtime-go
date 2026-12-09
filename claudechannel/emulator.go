@@ -108,7 +108,9 @@
 package claudechannel
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -330,7 +332,7 @@ type replyResponse struct {
 // ID so the relay can later target it with POST /edit.
 func (e *Emulator) handleReply(w http.ResponseWriter, r *http.Request) {
 	var req replyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &req, jsonv1.DefaultOptionsV1()); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -351,7 +353,7 @@ type editRequest struct {
 // outbound message, fulfilling any pending WaitForEdit.
 func (e *Emulator) handleEdit(w http.ResponseWriter, r *http.Request) {
 	var req editRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &req, jsonv1.DefaultOptionsV1()); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -387,7 +389,7 @@ type journalRequest struct {
 // interpret) appended as a JournalEntryUncaptured entry.
 func (e *Emulator) handleJournal(w http.ResponseWriter, r *http.Request) {
 	var req journalRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body, jsonv1.DefaultOptionsV1()), &req, jsonv1.DefaultOptionsV1()); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -576,5 +578,8 @@ func normalize(en *journalEntry) *platform.Message {
 
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v)
+	data, err := jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
+	if err == nil {
+		_, _ = w.Write(append(data, '\n'))
+	}
 }
